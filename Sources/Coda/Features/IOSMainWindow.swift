@@ -844,6 +844,8 @@ public struct IOSMainWindow: View {
     @State private var homePath: [Destination] = []
     @State private var searchPath: [Destination] = []
     @State private var libraryPath: [Destination] = []
+    @State private var findPath: [Destination] = []
+    @State private var findFocusRequested = false
     @State private var iPadPath: [Destination] = []
 
     public init() {}
@@ -870,7 +872,7 @@ public struct IOSMainWindow: View {
             .environmentObject(player)
             .environmentObject(account)
         .onChange(of: account.sessionRevision) { _ in
-            homePath = []; searchPath = []; libraryPath = []; iPadPath = []
+            homePath = []; searchPath = []; libraryPath = []; findPath = []; iPadPath = []
         }
             .environmentObject(settings)
             .environmentObject(toasts)
@@ -1031,7 +1033,7 @@ public struct IOSMainWindow: View {
                         ZStack {
                             Color.clear
                             // Like the portrait tab bar, the tab stays marked on pages pushed below it.
-                            LandscapeChromeBar(current: coverFlowShortcut(path: binding(for: selectedTab).wrappedValue) ?? .tab(selectedTab),
+                            LandscapeChromeBar(current: coverFlowShortcut(path: binding(for: selectedTab).wrappedValue) ?? .tab(selectedTab == .find ? .search : selectedTab),
                                                transitionNamespace: nowPlayingTransition,
                                                onSelect: selectLandscapeShortcut)
                                 .frame(maxHeight: .infinity, alignment: .bottom)
@@ -1089,7 +1091,7 @@ public struct IOSMainWindow: View {
     @available(iOS 26.0, *)
     private var iOS26TabInterface: some View {
         iOS26TabView
-            .tabBarMinimizeBehavior(.never)
+            .tabBarMinimizeBehavior(.onScrollDown)
             // Turned, the tab bar gives way to `LandscapeChromeBar`. Neither is done with
             // modifiers on the tabs themselves (`.toolbar(_:for: .tabBar)`,
             // `.safeAreaInset`): with those in place the bar's bottom accessory stopped
@@ -1123,10 +1125,22 @@ public struct IOSMainWindow: View {
                     Image(uiImage: LibraryStackIcon.tabBarImage)
                 }
             }
+            // The separate search circle at the trailing edge, as in Apple
+            // Music: same search page as 探索, with the field focused.
+            // iPhone only, so the iPad bar is unchanged.
+            if UIDevice.current.userInterfaceIdiom == .phone {
+                Tab(value: .find, role: .search) {
+                    tabStack(.find) {
+                        SearchView(query: "", focusRequested: $findFocusRequested)
+                            .id(account.sessionRevision)
+                    }
+                }
+            }
         }
         // A tap on the bar goes through `tabSelection`, so it still pushes the pages;
         // changes made from code (the landscape bar, Cover Flow) are mirrored back.
         .onChange(of: nativeTab) { tab in
+            if tab == .find { findFocusRequested = true }
             if tab != selectedTab { tabSelection.wrappedValue = tab }
         }
         .onChange(of: selectedTab) { tab in
@@ -1241,7 +1255,8 @@ public struct IOSMainWindow: View {
     }
 
     private static func order(of tab: IOSTab) -> Int {
-        IOSTab.barItems.firstIndex { $0.tab == tab } ?? 0
+        // The search-role tab sits after every regular tab.
+        IOSTab.barItems.firstIndex { $0.tab == tab } ?? IOSTab.barItems.count
     }
 
     /// Landscape Cover Flow comes in from the side the next page does, and leaves towards
@@ -1319,6 +1334,7 @@ public struct IOSMainWindow: View {
         case .home: homePath = []
         case .search: searchPath = []
         case .library: libraryPath = []
+        case .find: findPath = []
         }
     }
 
@@ -1375,6 +1391,7 @@ public struct IOSMainWindow: View {
         case .home: return $homePath
         case .search: return $searchPath
         case .library: return $libraryPath
+        case .find: return $findPath
         }
     }
 }

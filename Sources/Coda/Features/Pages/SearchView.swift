@@ -435,9 +435,14 @@ struct SearchView: View {
             guard !Task.isCancelled, focusRequested else { return }
             focusRequested = false
             #if os(macOS)
-            // On iPad, opening Explore must not raise the keyboard; the field
-            // focuses only when tapped.
             searchFocused = true
+            #else
+            // On iPad, opening Explore must not raise the keyboard; the field
+            // focuses only when tapped. The iPhone search tab asks for focus
+            // explicitly, so honour it there.
+            if UIDevice.current.userInterfaceIdiom == .phone {
+                searchFocused = true
+            }
             #endif
         }
         .onDisappear { searchFocused = false }

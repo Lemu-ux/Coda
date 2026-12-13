@@ -139,13 +139,13 @@ struct MainWindow: View {
     private func binding(for tab: IOSTab) -> Binding<[Destination]> {
         switch tab {
         case .home: return $homePath
-        case .search: return $searchPath
+        case .search, .find: return $searchPath
         case .library: return $libraryPath
         }
     }
 
     private static func order(of tab: IOSTab) -> Int {
-        IOSTab.barItems.firstIndex { $0.tab == tab } ?? 0
+        IOSTab.barItems.firstIndex { $0.tab == tab } ?? IOSTab.barItems.count
     }
 
     private var compactTabSelection: Binding<IOSTab> {
@@ -608,7 +608,7 @@ struct MainWindow: View {
         let path = binding(for: tab)
         let scrollSection: SidebarItem = switch tab {
         case .home: .home
-        case .search: .search
+        case .search, .find: .search
         case .library: .account
         }
         return NavigationStack(path: path) {
@@ -775,7 +775,7 @@ struct MainWindow: View {
     private func popToRoot(_ tab: IOSTab) {
         switch tab {
         case .home: homePath = []
-        case .search: searchPath = []
+        case .search, .find: searchPath = []
         case .library: libraryPath = []
         }
     }

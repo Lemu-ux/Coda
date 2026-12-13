@@ -2,7 +2,9 @@ import QuartzCore
 import SwiftUI
 
 enum IOSTab: Hashable {
-    case home, search, library
+    /// `search` is the 探索 tab; `find` is the separate search-role tab shown
+    /// only by the native iOS 26 tab bar.
+    case home, search, library, find
 }
 
 extension IOSTab {
@@ -63,8 +65,8 @@ enum WindowLayout {
 }
 
 
-/// The navigation capsule stays fully expanded; every tab, search included,
-/// is a regular item in it.
+/// The legacy navigation capsule stays fully expanded; the native iOS 26
+/// bar is the one that minimizes on scroll and separates the search tab.
 struct GlassTabBar: View {
     struct Item: Identifiable {
         let tab: IOSTab
@@ -385,6 +387,7 @@ enum LandscapeShortcut: Hashable {
         case .tab(.home): return "house"
         case .tab(.search): return "safari"
         case .tab(.library): return NavigationSymbol.library
+        case .tab(.find): return "magnifyingglass"
         case .library(.cloud): return "icloud"
         case .library(.recents): return "clock"
         case .library(.downloaded): return "arrow.down"
@@ -397,6 +400,7 @@ enum LandscapeShortcut: Hashable {
         case .tab(.home): return String(localized: "推荐")
         case .tab(.search): return String(localized: "探索")
         case .tab(.library): return String(localized: "音乐库")
+        case .tab(.find): return String(localized: "搜索")
         case .library(.cloud): return String(localized: "云盘")
         case .library(.recents): return String(localized: "最近")
         case .library(.downloaded): return String(localized: "下载")
