@@ -243,8 +243,11 @@ struct IOSMiniPlayerBar: View {
     /// Type and control color; nil follows the surrounding color scheme.
     var ink: Color? = nil
 
+    @State private var swipeOffset: CGFloat = 0
+
     var body: some View {
         playerBarSurface
+            .offset(x: swipeOffset)
             .simultaneousGesture(expandGesture)
     }
 
@@ -344,7 +347,24 @@ struct IOSMiniPlayerBar: View {
 
     private var expandGesture: some Gesture {
         DragGesture(minimumDistance: 8)
+            .onChanged { value in
+                // 左右滑动切歌时横条跟手移动一点，给出反馈
+                if abs(value.translation.width) > abs(value.translation.height) {
+                    swipeOffset = value.translation.width * 0.25
+                }
+            }
             .onEnded { value in
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { swipeOffset = 0 }
+                // 左右滑动切歌：左滑下一首，右滑上一首
+                if abs(value.translation.width) > 50,
+                   abs(value.translation.width) > abs(value.translation.height) * 1.5 {
+                    if value.translation.width < 0 {
+                        player.next()
+                    } else if !player.isFMMode {
+                        player.previous()
+                    }
+                    return
+                }
                 #if os(iOS)
                 guard NowPlayingPresentationMetrics.shouldExpandFromMiniPlayer(
                     translation: value.translation.height,
