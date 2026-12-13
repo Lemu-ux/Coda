@@ -140,8 +140,9 @@ final class NowPlayingManager {
                 center.addObserver(forName: UIApplication.didBecomeActiveNotification,
                                    object: nil, queue: .main) { [weak self] _ in
                     Task { @MainActor in
+                        // 不撤下已报送的信息：撤下后系统找不到正在播放的
+                        // App，桌面点灵动岛就跳不回来。前台只是不再更新。
                         self?.isAppActive = true
-                        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
                     }
                 },
                 center.addObserver(forName: UIApplication.willResignActiveNotification,
