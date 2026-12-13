@@ -1,6 +1,9 @@
 import Combine
 import Foundation
 import MediaPlayer
+#if os(iOS)
+import UIKit
+#endif
 
 /// System Now Playing integration: media keys, Control Center, lock-screen metadata.
 @MainActor
@@ -11,6 +14,12 @@ final class NowPlayingManager {
     private var artworkTask: Task<Void, Never>?
     private var playbackStateCancellables: Set<AnyCancellable> = []
     private var info: [String: Any] = [:]
+    #if os(iOS)
+    /// 前台不向系统报送正在播放信息，灵动岛只在切后台/锁屏后出现；
+    /// 回到前台则撤下，信息仍保留在 `info` 里待下次后台报送。
+    private var isAppActive = true
+    private var appStateObservers: [NSObjectProtocol] = []
+    #endif
 
     private init() {}
 
@@ -122,6 +131,40 @@ final class NowPlayingManager {
                 }
             }
             .store(in: &playbackStateCancellables)
+
+        #if os(iOS)
+        isAppActive = UIApplication.shared.applicationState == .active
+        if appStateObservers.isEmpty {
+            let center = NotificationCenter.default
+            appStateObservers = [
+                center.addObserver(forName: UIApplication.didBecomeActiveNotification,
+                                   object: nil, queue: .main) { [weak self] _ in
+                    Task { @MainActor in
+                        self?.isAppActive = true
+                        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+                    }
+                },
+                center.addObserver(forName: UIApplication.willResignActiveNotification,
+                                   object: nil, queue: .main) { [weak self] _ in
+                    Task { @MainActor in
+                        self?.isAppActive = false
+                        self?.publish()
+                    }
+                },
+            ]
+        }
+        #endif
+    }
+
+    /// 把 `info` 报送给系统（灵动岛/锁屏/控制中心）。iOS 前台时跳过。
+    private func publish() {
+        #if os(iOS)
+        guard !isAppActive else { return }
+        #endif
+        guard !info.isEmpty else { return }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        let rate = info[MPNowPlayingInfoPropertyPlaybackRate] as? Double ?? 0
+        MPNowPlayingInfoCenter.default().playbackState = rate > 0 ? .playing : .paused
     }
 
     /// Reflects the current track's hearted state on the like command.
@@ -146,8 +189,7 @@ final class NowPlayingManager {
             // complete now-playing app (best-effort hardening for #36/#40).
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
         ]
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
-        MPNowPlayingInfoCenter.default().playbackState = .playing
+        publish()
         refreshLikeState()
 
         artworkTask?.cancel()
@@ -159,7 +201,7 @@ final class NowPlayingManager {
                 guard let self, !Task.isCancelled else { return }
                 let artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
                 self.info[MPMediaItemPropertyArtwork] = artwork
-                MPNowPlayingInfoCenter.default().nowPlayingInfo = self.info
+                self.publish()
             }
             if let image = await ImageCache.shared.image(for: url, onCachedImage: apply) {
                 apply(image)
@@ -170,8 +212,7 @@ final class NowPlayingManager {
     func updateElapsed(_ elapsed: TimeInterval, rate: Double) {
         info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = elapsed
         info[MPNowPlayingInfoPropertyPlaybackRate] = rate
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
-        MPNowPlayingInfoCenter.default().playbackState = rate > 0 ? .playing : .paused
+        publish()
     }
 
     func clear() {
