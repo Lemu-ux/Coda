@@ -244,10 +244,11 @@ struct IOSMiniPlayerBar: View {
     var ink: Color? = nil
 
     @State private var swipeOffset: CGFloat = 0
+    @State private var summaryWidth: CGFloat = 0
+    @State private var suppressTapUntil = Date.distantPast
 
     var body: some View {
         playerBarSurface
-            .offset(x: swipeOffset)
             .simultaneousGesture(expandGesture)
     }
 
@@ -299,9 +300,44 @@ struct IOSMiniPlayerBar: View {
         .frame(maxWidth: .infinity)
     }
 
+    /// 左右滑动切歌时，封面+歌名像传送带一样跟手滑动，邻首从另一侧滑入，
+    /// 播放/暂停等按钮保持不动（与系统音乐迷你条一致）。
     private var trackSummary: some View {
+        ZStack(alignment: .leading) {
+            summary(for: player.currentTrack)
+                .offset(x: swipeOffset)
+            if swipeOffset != 0, let neighbor = neighborTrack {
+                summary(for: neighbor)
+                    .offset(x: swipeOffset + (swipeOffset < 0 ? summaryWidth : -summaryWidth))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .clipped()
+        .background(
+            GeometryReader { proxy in
+                Color.clear
+                    .onAppear { summaryWidth = proxy.size.width }
+                    .onChange(of: proxy.size.width) { summaryWidth = $0 }
+            }
+        )
+        .contentShape(Rectangle())
+    }
+
+    private var neighborTrack: Track? {
+        let queue = player.activeQueue
+        guard !queue.isEmpty, queue.indices.contains(player.currentIndex) else { return nil }
+        if swipeOffset < 0 {
+            if player.currentIndex + 1 < queue.count { return queue[player.currentIndex + 1] }
+            return player.repeatMode == .all ? queue.first : nil
+        } else {
+            if player.currentIndex > 0 { return queue[player.currentIndex - 1] }
+            return player.repeatMode == .all && queue.count > 1 ? queue.last : nil
+        }
+    }
+
+    private func summary(for track: Track?) -> some View {
         HStack(spacing: presentation.isInline ? 8 : 10) {
-            CachedAsyncImage(url: player.currentTrack?.album.picUrl?.resizedImageURL(128))
+            CachedAsyncImage(url: track?.album.picUrl?.resizedImageURL(128))
                 .frame(
                     width: artworkSize,
                     height: artworkSize
@@ -310,14 +346,14 @@ struct IOSMiniPlayerBar: View {
                 .shadow(color: .black.opacity(0.15), radius: 4, y: 1)
 
             VStack(alignment: .leading, spacing: 1) {
-                Text(player.currentTrack?.name ?? String(localized: "未在播放"))
+                Text(track?.name ?? String(localized: "未在播放"))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(ink ?? .primary)
                     .lineLimit(1)
 
                 // The compact inline accessory has room for the title only.
                 if !presentation.isInline {
-                    Text(player.currentTrack?.artistNames ?? "Coda")
+                    Text(track?.artistNames ?? "Coda")
                         .font(.caption)
                         .foregroundStyle(ink.map { $0.opacity(0.6) } ?? .secondary)
                         .lineLimit(1)
@@ -325,7 +361,6 @@ struct IOSMiniPlayerBar: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .contentShape(Rectangle())
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -348,22 +383,36 @@ struct IOSMiniPlayerBar: View {
     private var expandGesture: some Gesture {
         DragGesture(minimumDistance: 8)
             .onChanged { value in
-                // 左右滑动切歌时横条跟手移动一点，给出反馈
+                // 横向滑动：歌曲信息跟手滑动，邻首从另一侧露出来
                 if abs(value.translation.width) > abs(value.translation.height) {
-                    swipeOffset = value.translation.width * 0.25
+                    let limit = max(summaryWidth, 1)
+                    swipeOffset = min(max(value.translation.width, -limit), limit)
                 }
             }
             .onEnded { value in
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { swipeOffset = 0 }
-                // 左右滑动切歌：左滑下一首，右滑上一首
-                if abs(value.translation.width) > 50,
-                   abs(value.translation.width) > abs(value.translation.height) * 1.5 {
-                    if value.translation.width < 0 {
-                        player.next()
-                    } else if !player.isFMMode {
-                        player.previous()
+                let width = value.translation.width
+                let horizontal = abs(width) > abs(value.translation.height) * 1.5
+                if horizontal, abs(width) > 8 {
+                    // 滑动切歌不打开播放页
+                    suppressTapUntil = Date().addingTimeInterval(0.5)
+                }
+                if horizontal, abs(width) > 60 || abs(value.predictedEndTranslation.width) > 140 && horizontal {
+                    let toNext = width < 0
+                    if toNext || !player.isFMMode {
+                        // 先把当前首滑出、邻首滑入到位，再真正切歌，无缝衔接
+                        withAnimation(.easeOut(duration: 0.22)) {
+                            swipeOffset = toNext ? -summaryWidth : summaryWidth
+                        }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
+                            if toNext { player.next() } else { player.previous() }
+                            swipeOffset = 0
+                        }
+                        return
                     }
-                    return
+                }
+                if swipeOffset != 0 {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { swipeOffset = 0 }
+                    if horizontal { return }
                 }
                 #if os(iOS)
                 guard NowPlayingPresentationMetrics.shouldExpandFromMiniPlayer(
@@ -378,6 +427,8 @@ struct IOSMiniPlayerBar: View {
     }
 
     private func showNowPlaying() {
+        // 刚滑动切完歌时，松手不要误触打开播放页
+        guard Date() >= suppressTapUntil else { return }
         // The bar stays visible while idle; there is no player page to open yet.
         guard player.hasCurrentTrack else { return }
         #if os(iOS)
