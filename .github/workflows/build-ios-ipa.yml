@@ -1,0 +1,39 @@
+name: Build iOS IPA
+on:
+  workflow_dispatch:
+  push:
+    branches: [tabbar-minimize]
+permissions:
+  contents: write
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+jobs:
+  build-ios:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build unsigned iOS IPA
+        run: |
+          xcodebuild -workspace ios/CodaIOS.xcworkspace -scheme CodaIOS \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/ios-dd" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            MARKETING_VERSION=0.1.6 CURRENT_PROJECT_VERSION=999 \
+            build
+          APP="$RUNNER_TEMP/ios-dd/Build/Products/Release-iphoneos/CodaIOS.app"
+          mkdir -p "$RUNNER_TEMP/payload/Payload" dist
+          cp -R "$APP" "$RUNNER_TEMP/payload/Payload/"
+          (cd "$RUNNER_TEMP/payload" && zip -qry "$GITHUB_WORKSPACE/dist/Coda-iOS-0.1.6-tabbar.ipa" Payload)
+      - name: Publish IPA as release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="tabbar-0.1.6"
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release delete "$TAG" --yes --cleanup-tag
+          fi
+          gh release create "$TAG" --target "$GITHUB_SHA" \
+            --title "Coda 0.1.6 导航栏缩放版" \
+            --notes "未签名 IPA，用全能签签名后覆盖安装。" \
+            dist/Coda-iOS-0.1.6-tabbar.ipa
