@@ -241,3 +241,4 @@
 - 正式版（`wow.caicai.coda`）与开发版（`wow.caicai.coda.dev`）使用独立的应用标识、数据、缓存与钥匙串。
 - Mac 版采用 ad-hoc 签名且未经公证，首次打开请参考安装说明。
 
+
